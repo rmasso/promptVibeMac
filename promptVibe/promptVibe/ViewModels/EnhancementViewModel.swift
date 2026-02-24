@@ -64,6 +64,7 @@ final class EnhancementViewModel {
         defer {
             isLoading = false
             streamingContent = nil
+            //print("[MenuBar DEBUG] EnhancementViewModel defer: isLoading=false, streamingContent=nil")
         }
 
         do {
@@ -82,6 +83,8 @@ final class EnhancementViewModel {
                 sectionEnabled[s.id] = true
                 sectionText[s.id] = s.text
             }
+            let previewLen = fullPromptPreview.count
+            //print("[MenuBar DEBUG] API returned: result set, fullPromptPreview.count=\(previewLen)")
         } catch let e as GrokService.GrokError {
             errorMessage = switch e {
             case .noAPIKey: "No API key. Add your xAI Grok API key in Settings."

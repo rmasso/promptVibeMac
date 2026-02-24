@@ -1,0 +1,20 @@
+Project Context:
+Edit MainWindowView.swift, MainViewModel.swift; reference USER_GUIDE.md. MVVM architecture, SwiftUI macOS 14+, dark mode, file size 200-300 lines.
+
+Detected Intent & Strategy:
+New feature: In-app help system displaying USER_GUIDE.md. Chain-of-Thought with high-level MVVM architecture first, then incremental implementation.
+
+Step-by-Step Plan (CoT):
+Parse MD at launch â Store in ViewModel â Toolbar button â Modal sheet with Markdown view â Service for loading â App init trigger.
+
+Implementation / Debug Sequence:
+1. MainViewModel: @Published helpContent + load method. 2. New HelpService.swift. 3. MainWindowView: Toolbar + sheet. 4. HelpContentView.swift. 5. App init call.
+
+Common Pitfalls & Mitigations:
+Markdown dark mode styling; async file load errors; scroll perf; keep files small. No streaming issues here.
+
+Verification & Testing:
+Run app: Help sheet renders MD correctly. Test scroll, dark mode, errors. 1 unit test for parsing.
+
+Output Format Contract:
+Unified diffs for named files + new ones. Brief per-file explanation. Include test if new.

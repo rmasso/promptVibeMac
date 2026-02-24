@@ -9,6 +9,19 @@ import AppKit
 import Foundation
 import Observation
 
+/// Where to send pasted enhanced text from the toolbar.
+enum PasteTarget: String, CaseIterable {
+    case cursor = "cursor"
+    case lastApp = "lastApp"
+
+    var displayName: String {
+        switch self {
+        case .cursor: return "Cursor"
+        case .lastApp: return "Last app"
+        }
+    }
+}
+
 @Observable
 @MainActor
 final class MainViewModel {
@@ -30,12 +43,33 @@ final class MainViewModel {
     var showPasteConfirmation: Bool = false
     var showAccessibilityNeeded: Bool = false
     var pasteFeedback: Bool = false
+    /// Stored property for the menu bar popover — set directly from enhance() so NSHostingController can observe it without chained Observation.
+    var menuBarEnhancedText: String = ""
+    /// Where to paste enhanced text from toolbar: Cursor (activate then paste) or Last app (paste to focused field only). Stored so UI updates instantly; persisted in Settings.
+    var pasteTarget: PasteTarget = .cursor {
+        didSet {
+            var s = ProjectStorageService.loadSettings()
+            s.pasteTarget = pasteTarget.rawValue
+            try? ProjectStorageService.saveSettings(s)
+        }
+    }
 
     private let enhancementVM = EnhancementViewModel()
 
     var enhancementViewModel: EnhancementViewModel { enhancementVM }
 
-    init() {}
+    init() {
+        loadProjects()
+        createDefaultProjectIfNeeded()
+        loadPasteTargetFromSettings()
+    }
+
+    private func loadPasteTargetFromSettings() {
+        let raw = ProjectStorageService.loadSettings().pasteTarget
+        if let t = PasteTarget(rawValue: raw ?? "cursor") {
+            pasteTarget = t
+        }
+    }
 
     func loadProjects() {
         projects = (try? ProjectStorageService.loadProjects()) ?? []
@@ -175,11 +209,49 @@ final class MainViewModel {
 
     func enhance() async {
         guard let proj = currentProject else { return }
+        menuBarEnhancedText = ""
+        MenuBarBridge.shared.clear()
+        MenuBarBridge.shared.setLoading(true)
+
+        // Poll streamingContent and push every chunk to the Combine bridge so
+        // NSHostingController re-renders the popover via objectWillChange.
+        let streamPoller = Task { @MainActor in
+            while !Task.isCancelled {
+                if let s = enhancementVM.streamingContent, !s.isEmpty {
+                    menuBarEnhancedText = s
+                    MenuBarBridge.shared.update(text: s)
+                }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+
         await enhancementVM.enhance(
             prompt: promptText,
             project: proj,
             mode: detectedMode
         )
+
+        streamPoller.cancel()
+        let finalText = enhancementVM.fullPromptPreview
+        let isEmpty = finalText.isEmpty
+        //print("[MenuBar DEBUG] MainViewModel.enhance done: finalText.count=\(finalText.count), isEmpty=\(isEmpty)")
+        MenuBarBridge.shared.setLoading(false)
+        if isEmpty {
+            //print("[MenuBar DEBUG] MainViewModel.enhance WARNING: finalText is empty, not pushing to bridge")
+        } else {
+            menuBarEnhancedText = finalText
+            MenuBarBridge.shared.update(text: finalText)
+            //print("[MenuBar DEBUG] MainViewModel.enhance pushed to menuBarEnhancedText and MenuBarBridge")
+            NotificationCenter.default.post(name: .menuBarBridgeFinalContentDidUpdate, object: nil)
+        }
+    }
+
+    /// Clears prompt text, enhancement result, and the menu bar text in one call.
+    func clearEnhancement() {
+        promptText = ""
+        enhancementVM.clear()
+        menuBarEnhancedText = ""
+        MenuBarBridge.shared.clear()
     }
 
     /// Shows paste confirmation (or accessibility guidance). Paste only, no enhance.
@@ -196,11 +268,31 @@ final class MainViewModel {
     /// Called when user confirms paste. Pastes enhanced prompt to Cursor.
     func confirmPaste() {
         showPasteConfirmation = false
+        performPasteToCursor()
+    }
+
+    /// Pastes enhanced prompt to Cursor immediately (no confirmation). Used from menu bar. If accessibility not granted, opens main window and shows accessibility sheet.
+    func pasteToCursorDirectly() {
+        guard !enhancementVM.fullPromptPreview.isEmpty else { return }
+        if !AccessibilityService.isAccessibilityGranted {
+            AccessibilityService.requestAccessibilityPermission()
+            showAccessibilityNeeded = true
+            openMainWindowForAccessibility?()
+            return
+        }
+        performPasteToCursor()
+    }
+
+    /// Callback set by menu bar so it can open the main window when accessibility is needed (e.g. from toolbar paste).
+    var openMainWindowForAccessibility: (() -> Void)?
+
+    private func performPasteToCursor() {
         let text = enhancementVM.fullPromptPreview
         guard !text.isEmpty else { return }
         enhancementVM.copyAll()
-        let ok = AccessibilityService.pasteToFocusedField(text, activateCursorFirst: true)
-        pasteFeedback = ok
+        let activateCursorFirst = (pasteTarget == .cursor)
+        _ = AccessibilityService.pasteToFocusedField(text, activateCursorFirst: activateCursorFirst)
+        pasteFeedback = true
         Task {
             try? await Task.sleep(for: .seconds(2))
             pasteFeedback = false

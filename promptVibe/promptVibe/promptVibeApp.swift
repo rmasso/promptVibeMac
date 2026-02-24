@@ -9,9 +9,11 @@ import SwiftUI
 
 @main
 struct promptVibeApp: App {
+    @State private var mainVM = MainViewModel()
+
     var body: some Scene {
-        WindowGroup {
-            ContentView()
+        WindowGroup(id: "main") {
+            ContentView(viewModel: mainVM)
                 .frame(minWidth: 700, minHeight: 500)
         }
         .defaultSize(width: 900, height: 600)

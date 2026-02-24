@@ -19,6 +19,7 @@ struct OnboardingView: View {
     /// Custom enhancement prompt (settings). Empty = use default.
     @State private var enhancementPromptText = ""
     @State private var showDefaultPrompt = false
+    @State private var showGenericPrompt = false
 
     private let totalPages = 4
 
@@ -94,6 +95,7 @@ struct OnboardingView: View {
                     .foregroundStyle(Theme.text)
 
                 settingsAPIKeySection
+                settingsShortcutsSection
                 settingsEnhancementPromptSection
             }
             .padding(40)
@@ -132,6 +134,39 @@ struct OnboardingView: View {
         }
     }
 
+    private var settingsShortcutsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Shortcuts")
+                .font(.caption)
+                .fontWeight(.semibold)
+                .foregroundStyle(Theme.textMuted)
+                .textCase(.uppercase)
+                .tracking(0.8)
+            VStack(alignment: .leading, spacing: 6) {
+                shortcutRow("⌘↵", "Enhance")
+                shortcutRow("⌘⇧P", "To Cursor")
+                shortcutRow("⌘K", "Clear prompt")
+                shortcutRow("⌘⌥S", "Toggle sidebar")
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.surface)
+            .cornerRadius(Theme.cornerRadius)
+            .overlay(RoundedRectangle(cornerRadius: Theme.cornerRadius).stroke(Theme.border, lineWidth: 1))
+        }
+    }
+
+    private func shortcutRow(_ keys: String, _ action: String) -> some View {
+        HStack {
+            Text(keys)
+                .font(.system(.caption, design: .monospaced))
+                .foregroundStyle(Theme.accent)
+            Text(action)
+                .font(.caption)
+                .foregroundStyle(Theme.text)
+        }
+    }
+
     private var settingsEnhancementPromptSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -142,12 +177,20 @@ struct OnboardingView: View {
                     .textCase(.uppercase)
                     .tracking(0.8)
                 Spacer()
-                Button("View default") {
-                    showDefaultPrompt = true
+                Button("View default") { showDefaultPrompt = true }
+                    .buttonStyle(.plain)
+                    .font(.caption)
+                    .foregroundStyle(Theme.textMuted)
+                Button("View generic") { showGenericPrompt = true }
+                    .buttonStyle(.plain)
+                    .font(.caption)
+                    .foregroundStyle(Theme.textMuted)
+                Button("Use generic template") {
+                    enhancementPromptText = GrokService.genericEnhancementPromptTemplate
                 }
                 .buttonStyle(.plain)
                 .font(.caption)
-                .foregroundStyle(Theme.textMuted)
+                .foregroundStyle(Theme.accent)
                 Button("Reset to default") {
                     enhancementPromptText = ""
                 }
@@ -155,7 +198,7 @@ struct OnboardingView: View {
                 .font(.caption)
                 .foregroundStyle(Theme.accent)
             }
-            Text("System prompt sent to Grok when enhancing. Leave empty to use the built-in default.")
+            Text("System prompt sent to Grok. Empty = Cursor (code) default. Use generic template for design, art, web.")
                 .font(.caption2)
                 .foregroundStyle(Theme.textMuted)
             TextEditor(text: $enhancementPromptText)
@@ -184,6 +227,9 @@ struct OnboardingView: View {
         .sheet(isPresented: $showDefaultPrompt) {
             defaultPromptSheet
         }
+        .sheet(isPresented: $showGenericPrompt) {
+            genericPromptSheet
+        }
     }
 
     private var defaultPromptSheet: some View {
@@ -201,6 +247,37 @@ struct OnboardingView: View {
             .padding(.top, 16)
             ScrollView {
                 Text(GrokService.defaultSystemPromptBase)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(Theme.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .padding()
+            }
+            .background(Theme.surface)
+            .cornerRadius(Theme.cornerRadius)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 16)
+        }
+        .frame(minWidth: 480, minHeight: 400)
+        .background(Theme.background)
+        .preferredColorScheme(.dark)
+    }
+
+    private var genericPromptSheet: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Generic template (design, art, web)")
+                    .font(.headline)
+                    .foregroundStyle(Theme.text)
+                Spacer()
+                Button("Done") { showGenericPrompt = false }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.accent)
+            }
+            .padding(.horizontal)
+            .padding(.top, 16)
+            ScrollView {
+                Text(GrokService.genericEnhancementPromptTemplate)
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(Theme.text)
                     .frame(maxWidth: .infinity, alignment: .leading)

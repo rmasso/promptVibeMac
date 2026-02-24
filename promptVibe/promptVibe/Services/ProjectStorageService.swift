@@ -59,6 +59,8 @@ enum ProjectStorageService {
         var userType: String?
         /// Custom system prompt for enhancement. Nil or empty = use built-in default.
         var customEnhancementPrompt: String?
+        /// Paste target for toolbar: "cursor" or "lastApp". Nil = cursor (default).
+        var pasteTarget: String?
     }
 
     static func loadSettings() -> Settings {
