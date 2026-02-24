@@ -1,0 +1,24 @@
+# Cursor
+.cursor/
+
+# Xcode
+build/
+DerivedData/
+*.xcuserstate
+**/xcuserdata/
+**/xcschemes/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Swift Package Manager
+.swiftpm/
+Packages/
+.build/
+
+# Secrets / local
+*.env
+.env.*
+!.env.example
