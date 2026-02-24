@@ -5,6 +5,7 @@
 //  Created by Ruben Masso on 2/24/26.
 //
 
+import AppKit
 import SwiftUI
 
 struct PromptAreaView: View {
@@ -12,7 +13,11 @@ struct PromptAreaView: View {
     let constructedPrompt: String
     let hasResult: Bool
     let detectedMode: PromptMode
+    let sectionChangeHighlight: SectionChangeKind?
+    let lastChangedSectionId: String?
+    let getSectionRange: (String) -> NSRange?  /// Returns range of section in combined prompt string
     let onEnhance: () async -> Void
+    let onPasteToCursor: (() -> Void)?
     let onClear: () -> Void
     let onCopyAll: () -> Void
     let onCopySelected: () -> Void
@@ -22,6 +27,18 @@ struct PromptAreaView: View {
     @State private var copyAllFeedback = false
     @State private var copySelectedFeedback = false
     @State private var clearFeedback = false
+
+    /// Range and color for section highlight when toggling sections.
+    private var highlightRange: NSRange? {
+        guard let id = lastChangedSectionId, sectionChangeHighlight != nil else { return nil }
+        return getSectionRange(id)
+    }
+    private var highlightColor: NSColor? {
+        guard sectionChangeHighlight != nil else { return nil }
+        return sectionChangeHighlight == .added
+            ? NSColor(red: 0.2, green: 0.7, blue: 0.4, alpha: 0.4)
+            : NSColor(red: 0.9, green: 0.3, blue: 0.4, alpha: 0.4)
+    }
 
     /// Combined content: user prompt + enhanced text in one box
     private var combinedBinding: Binding<String> {
@@ -61,7 +78,9 @@ struct PromptAreaView: View {
                     text: combinedBinding,
                     font: .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular),
                     minHeight: hasResult ? 140 : 100,
-                    maxHeight: hasResult ? 260 : 160
+                    maxHeight: hasResult ? 260 : 160,
+                    highlightRange: highlightRange,
+                    highlightColor: highlightColor
                 )
                 .frame(minHeight: hasResult ? 140 : 100, maxHeight: hasResult ? 260 : 160)
                 .padding(12)
@@ -118,6 +137,10 @@ struct PromptAreaView: View {
                     if hasResult {
                         copyButton(title: "Copy All", icon: "doc.on.doc", isPrimary: true, feedback: $copyAllFeedback, action: onCopyAll)
                         copyButton(title: "Copy Selected", icon: "doc.on.clipboard", isPrimary: false, feedback: $copySelectedFeedback, action: onCopySelected)
+                        if let onPasteToCursor {
+                            SecondaryButton(title: "To Cursor", action: onPasteToCursor, icon: "arrow.right.doc.on.clipboard")
+                                .keyboardShortcut("p", modifiers: [.command, .shift])
+                        }
                     }
 
                     if isLoading {

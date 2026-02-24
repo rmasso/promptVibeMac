@@ -145,8 +145,8 @@ enum GrokService {
         return content
     }
 
-    private static func buildSystemPrompt(mode: PromptMode) -> String {
-        let base = """
+    /// Default system prompt base when no custom prompt is set in settings.
+    static let defaultSystemPromptBase = """
         You are the world's best prompt engineer specialized exclusively in Cursor (the AI code editor, 2026 version).
 
         Your single mission: Turn short, rushed, chat-style user prompts (3–25 words, e.g. "button not centered", "fix login bug", "add user export", "optimize query") into hyper-effective, professional-grade prompts that make Cursor produce cleaner, more robust, production-ready code with far fewer bugs, smarter debugging, better architecture, and minimal follow-up iterations.
@@ -196,6 +196,10 @@ enum GrokService {
           ]
         }
         """
+
+    private static func buildSystemPrompt(mode: PromptMode) -> String {
+        let settings = ProjectStorageService.loadSettings()
+        let base = (settings.customEnhancementPrompt?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? defaultSystemPromptBase
         return base + "\n\n" + mode.systemPromptSuffix
     }
 

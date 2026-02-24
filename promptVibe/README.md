@@ -1,31 +1,42 @@
 # PromptVibe
 
-macOS app to enhance vague prompts for Cursor using xAI Grok API (grok-4-1-fast-non-reasoning, streaming).
+macOS app that turns short, vague prompts into professional, context-rich prompts for Cursor using the xAI Grok API.
 
-## Build
+## Quick Start
 
 1. Open `promptVibe.xcodeproj` in Xcode
-2. Select the `promptVibe` scheme
+2. Select the `promptVibe` scheme → My Mac
 3. Build (⌘B) and Run (⌘R)
-
-## API Key
-
-On first launch, you'll be prompted for your xAI Grok API key. Enter it and click Save. The key is stored securely in the Keychain.
-
-To change the API key later, click the gear icon in the main window.
-
-Get an API key at [console.x.ai](https://console.x.ai/).
+4. Enter your [xAI Grok API key](https://console.x.ai/) when prompted — it's stored in Keychain
 
 ## Features
 
-- **Mode selector**: Debug, Implement feature, Refactor, Write tests, Explain code, Architecture, Documentation
-- **Project context**: Store tech stack, key files, architecture notes per project
-- **Enhance**: Sends your prompt + project context to Grok, returns structured sections
-- **Inline diff**: Original vs Enhanced prompt with color highlighting (green=added, blue=technique blocks)
-- **Copy**: Copy All or Copy Selected sections to clipboard for pasting into Cursor
+- **Project context** — Per-project tech stack, key files, architecture notes
+- **Context from Cursor** — Copy a prompt, get JSON from Cursor, apply to project
+- **Enhance** — Sends prompt + context to Grok; returns structured sections
+- **Section toggles** — Include or exclude sections; edit text inline
+- **To Cursor** — Paste the enhanced prompt into Cursor (⌘⇧P)
+- **Mode detection** — Debug, Implement, Refactor, Tests, Explain, Architecture, Documentation
+
+## Documentation
+
+| Document | Description |
+|----------|-------------|
+| [User Guide](docs/USER_GUIDE.md) | Setup, workflows, shortcuts, troubleshooting |
+| [Testing Guide](docs/TESTING.md) | Pre-release verification checklist |
+| [Security](SECURITY.md) | API key storage, reporting vulnerabilities |
+
+## Requirements
+
+- macOS 14+
+- [xAI Grok API key](https://console.x.ai/)
+- Cursor (optional, for To Cursor and context import)
 
 ## Shortcuts
 
-- ⌘↵ Enhance
-- ⌘K Clear prompt
-- ⌘⇧P Focus prompt (when implemented)
+| Shortcut | Action |
+|----------|--------|
+| ⌘↵ | Enhance |
+| ⌘⇧P | To Cursor |
+| ⌘K | Clear prompt |
+| ⌘⌥S | Toggle sidebar |

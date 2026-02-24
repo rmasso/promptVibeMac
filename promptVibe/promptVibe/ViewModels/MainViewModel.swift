@@ -18,11 +18,18 @@ final class MainViewModel {
     var contextCopied: Bool = false
     var quickImportText: String = ""
     var sidebarCollapsed: Bool = false
+    /// When true, "Update project context" section is expanded (Copy prompt, To Cursor, paste JSON, Apply & Sort).
+    var contextUpdateExpanded: Bool = false
+    /// Field IDs to show green highlight (e.g. "description", "techStack"). Cleared after ~1s.
+    var contextFieldsHighlight: Set<String>? = nil
 
     /// Auto-detected mode from prompt text (weighted keyword heuristics).
     var detectedMode: PromptMode { ModeDetector.detect(from: promptText) }
     var hasAPIKey: Bool { KeychainService.getAPIKey() != nil }
     var showOnboarding: Bool = false
+    var showPasteConfirmation: Bool = false
+    var showAccessibilityNeeded: Bool = false
+    var pasteFeedback: Bool = false
 
     private let enhancementVM = EnhancementViewModel()
 
@@ -43,6 +50,8 @@ final class MainViewModel {
 
     func selectProject(_ project: Project) {
         currentProject = project
+        contextUpdateExpanded = false
+        contextFieldsHighlight = nil
         var proj = project
         proj.lastUsed = Date()
         try? ProjectStorageService.saveProject(proj)
@@ -89,8 +98,9 @@ final class MainViewModel {
         }
     }
 
-    func copyContextPrompt(projectName: String) {
-        let prompt = """
+    /// Returns the context analysis prompt text (for copy or paste to Cursor).
+    private func contextAnalysisPrompt(projectName: String) -> String {
+        """
         Describe this project as structured JSON. Look for relevant info in the codebase, memory banks (.cursor/memory-bank/), PRD, README, and project docs. Infer from what you find. Return ONLY valid JSON (no markdown, no extra text).
 
         Schema (describe each from what you see):
@@ -112,6 +122,10 @@ final class MainViewModel {
           "commonIssues": []
         }
         """
+    }
+
+    func copyContextPrompt(projectName: String) {
+        let prompt = contextAnalysisPrompt(projectName: projectName)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(prompt, forType: .string)
         contextCopied = true
@@ -121,17 +135,42 @@ final class MainViewModel {
         }
     }
 
+    /// Pastes the context analysis prompt to Cursor (activate + paste). User gets JSON reply there, pastes back here.
+    func pasteContextPromptToCursor(projectName: String) {
+        if !AccessibilityService.isAccessibilityGranted {
+            AccessibilityService.requestAccessibilityPermission()
+            showAccessibilityNeeded = true
+            return
+        }
+        let prompt = contextAnalysisPrompt(projectName: projectName)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(prompt, forType: .string)
+        _ = AccessibilityService.pasteToFocusedField(prompt, activateCursorFirst: true)
+        contextUpdateExpanded = true
+    }
+
     func applyQuickImport() {
         guard var proj = currentProject else { return }
         let parsed = ContextParser.parse(quickImportText)
-        if !parsed.name.isEmpty { proj.name = parsed.name }
+        var updated: Set<String> = []
+        if !parsed.name.isEmpty { proj.name = parsed.name; updated.insert("name") }
         proj.description = parsed.description
+        updated.insert("description")
         proj.techStack = parsed.techStack
+        updated.insert("techStack")
         proj.keyFiles = parsed.keyFiles
+        updated.insert("keyFiles")
         proj.architectureNotes = parsed.architectureNotes
+        updated.insert("architectureNotes")
         proj.commonIssues = parsed.commonIssues
+        updated.insert("commonIssues")
         updateProject(proj)
         quickImportText = ""
+        contextFieldsHighlight = updated
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.2))
+            contextFieldsHighlight = nil
+        }
     }
 
     func enhance() async {
@@ -141,5 +180,34 @@ final class MainViewModel {
             project: proj,
             mode: detectedMode
         )
+    }
+
+    /// Shows paste confirmation (or accessibility guidance). Paste only, no enhance.
+    func pasteToCursor() {
+        guard !enhancementVM.fullPromptPreview.isEmpty else { return }
+        if !AccessibilityService.isAccessibilityGranted {
+            AccessibilityService.requestAccessibilityPermission()
+            showAccessibilityNeeded = true
+            return
+        }
+        showPasteConfirmation = true
+    }
+
+    /// Called when user confirms paste. Pastes enhanced prompt to Cursor.
+    func confirmPaste() {
+        showPasteConfirmation = false
+        let text = enhancementVM.fullPromptPreview
+        guard !text.isEmpty else { return }
+        enhancementVM.copyAll()
+        let ok = AccessibilityService.pasteToFocusedField(text, activateCursorFirst: true)
+        pasteFeedback = ok
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            pasteFeedback = false
+        }
+    }
+
+    func openAccessibilitySettings() {
+        AccessibilityService.openAccessibilitySettings()
     }
 }

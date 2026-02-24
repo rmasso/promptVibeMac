@@ -56,6 +56,9 @@ enum ProjectStorageService {
     struct Settings: Codable {
         var lastProjectId: UUID?
         var selectedMode: String?
+        var userType: String?
+        /// Custom system prompt for enhancement. Nil or empty = use built-in default.
+        var customEnhancementPrompt: String?
     }
 
     static func loadSettings() -> Settings {

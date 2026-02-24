@@ -62,3 +62,32 @@ enum PromptMode: String, CaseIterable, Codable {
         }
     }
 }
+
+// MARK: - User Type (extensible; add cases for new personas)
+
+enum UserType: String, CaseIterable, Codable {
+    case aiDeveloper = "ai_developer"
+    case designer = "designer"
+
+    var icon: String {
+        switch self {
+        case .aiDeveloper: return "chevron.left.forwardslash.chevron.right"
+        case .designer: return "paintbrush.fill"
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case .aiDeveloper: return "AI Developer"
+        case .designer: return "Designer"
+        }
+    }
+
+    /// Persona-specific labels for dynamic copy
+    var contextLabel: String {
+        switch self {
+        case .aiDeveloper: return "your projects"
+        case .designer: return "your designs"
+        }
+    }
+}

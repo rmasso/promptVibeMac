@@ -48,6 +48,7 @@ struct EnhancedOutputView: View {
     @ViewBuilder
     private func streamingView(_ content: String) -> some View {
         StreamingPreviewView(content: content)
+            .frame(minHeight: 280, maxHeight: 450)
     }
 
     @ViewBuilder
@@ -67,51 +68,89 @@ struct EnhancedOutputView: View {
     }
 }
 
-// MARK: - Streaming Preview (debounced scroll to avoid "multiple updates per frame")
+// MARK: - Streaming Progress (7 sections, user-friendly)
+
+private let streamingSectionOrder: [(id: String, title: String)] = [
+    ("context_injection", "Project Context"),
+    ("intent_and_approach", "Intent & Strategy"),
+    ("cot_plan", "Step-by-Step Plan"),
+    ("implementation_sequence", "Implementation Sequence"),
+    ("typical_issues", "Pitfalls & Mitigations"),
+    ("verification_steps", "Verification & Testing"),
+    ("output_contract", "Output Contract")
+]
+
+private func completedSections(from content: String) -> Set<String> {
+    var done: Set<String> = []
+    for (id, _) in streamingSectionOrder {
+        if content.contains("\"id\": \"\(id)\"") || content.contains("\"id\":\"\(id)\"") {
+            done.insert(id)
+        }
+    }
+    return done
+}
 
 private struct StreamingPreviewView: View {
     let content: String
-    @State private var scrollTask: Task<Void, Never>?
+    private var completed: Set<String> { completedSections(from: content) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                ProgressView()
-                    .scaleEffect(0.7)
-                Text("Receiving...")
-                    .font(.caption)
-                    .foregroundStyle(Theme.textMuted)
-            }
-            ScrollViewReader { proxy in
-                ScrollView {
-                    Text(content)
-                        .font(.system(.caption, design: .monospaced))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(8)
-                        .id("streamBottom")
+        ScrollView(.vertical, showsIndicators: true) {
+            VStack(alignment: .leading, spacing: Theme.spacing) {
+                HStack(spacing: 12) {
+                    ProgressView()
+                        .scaleEffect(1.2)
+                    Text("Optimizing your prompt…")
+                        .font(.title3)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Theme.text)
                 }
-                .scrollIndicators(.visible)
-                .frame(maxHeight: 240)
-                .onAppear {
-                    proxy.scrollTo("streamBottom", anchor: .bottom)
-                }
-                .onChange(of: content) { _, _ in
-                    scrollTask?.cancel()
-                    scrollTask = Task {
-                        try? await Task.sleep(for: .milliseconds(80))
-                        guard !Task.isCancelled else { return }
-                        await MainActor.run {
-                            withAnimation(.easeOut(duration: 0.12)) {
-                                proxy.scrollTo("streamBottom", anchor: .bottom)
-                            }
-                        }
+
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(streamingSectionOrder, id: \.id) { item in
+                        StreamingSectionRow(
+                            title: item.title,
+                            isCompleted: completed.contains(item.id),
+                            isCurrent: isCurrentSection(item.id)
+                        )
                     }
                 }
-                .onDisappear { scrollTask?.cancel() }
+                .padding(Theme.spacing)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.background.opacity(0.6))
+                .cornerRadius(Theme.cornerRadius)
             }
-            .background(Theme.background.opacity(0.6))
-            .cornerRadius(Theme.cornerRadiusSmall)
+            .padding(.trailing, 4)
         }
+        .scrollIndicators(.visible)
+    }
+
+    private func isCurrentSection(_ id: String) -> Bool {
+        guard !completed.contains(id) else { return false }
+        for (sectionId, _) in streamingSectionOrder {
+            if sectionId == id { return true }
+            if !completed.contains(sectionId) { return false }
+        }
+        return false
+    }
+}
+
+private struct StreamingSectionRow: View {
+    let title: String
+    let isCompleted: Bool
+    let isCurrent: Bool
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: isCompleted ? "checkmark.circle.fill" : (isCurrent ? "ellipsis.circle" : "circle"))
+                .font(.system(size: 16))
+                .foregroundStyle(isCompleted ? Theme.accent : (isCurrent ? Theme.textMuted : Theme.textMuted.opacity(0.6)))
+            Text(title)
+                .font(.subheadline)
+                .fontWeight(isCurrent ? .medium : .regular)
+                .foregroundStyle(isCompleted ? Theme.text : (isCurrent ? Theme.text : Theme.textMuted.opacity(0.8)))
+        }
+        .padding(.vertical, 2)
     }
 }
 

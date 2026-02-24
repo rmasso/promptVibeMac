@@ -36,10 +36,17 @@ struct MainWindowView: View {
             viewModel.checkOnboarding()
         }
         .sheet(isPresented: $viewModel.showOnboarding) {
-            OnboardingView {
-                viewModel.showOnboarding = false
-                viewModel.checkOnboarding()
-            }
+            OnboardingView(
+                isEditMode: viewModel.hasAPIKey,
+                userType: Binding(
+                    get: { viewModel.enhancementViewModel.userType },
+                    set: { viewModel.enhancementViewModel.setUserType($0) }
+                ),
+                onComplete: {
+                    viewModel.showOnboarding = false
+                    viewModel.checkOnboarding()
+                }
+            )
         }
         .confirmationDialog("Delete Project?", isPresented: Binding(
             get: { projectToDelete != nil },
@@ -58,6 +65,20 @@ struct MainWindowView: View {
             if let p = projectToDelete {
                 Text("This will permanently remove \"\(p.name)\" and its context. This cannot be undone.")
             }
+        }
+        .confirmationDialog("Paste to Cursor", isPresented: $viewModel.showPasteConfirmation) {
+            Button("Paste") { viewModel.confirmPaste() }
+            Button("Cancel", role: .cancel) { viewModel.showPasteConfirmation = false }
+        } message: {
+            Text("Ready to paste into Cursor? Make sure the prompt/composer is focused.")
+        }
+        .sheet(isPresented: $viewModel.showAccessibilityNeeded) {
+            AccessibilityNeededView(
+                onOpenSettings: {
+                    viewModel.openAccessibilitySettings()
+                },
+                onDismiss: { viewModel.showAccessibilityNeeded = false }
+            )
         }
     }
 
@@ -185,30 +206,32 @@ struct MainWindowView: View {
     /// Project name + delete icon for sidebar (used in both empty and populated context).
     @ViewBuilder
     private func projectNameRow(_ project: Project) -> some View {
-        HStack(spacing: 8) {
-            TextField("Project Name", text: projectBinding(project, \.name) { var x = project; x.name = $0; viewModel.updateProject(x) })
-                .textFieldStyle(.plain)
-                .font(.system(.title3, design: .monospaced).weight(.semibold))
-                .foregroundStyle(Theme.text)
-                .accessibilityLabel("Project name")
+        ContextFieldWithHighlight(fieldId: "name", highlightFieldIds: viewModel.contextFieldsHighlight) {
+            HStack(spacing: 8) {
+                TextField("Project Name", text: projectBinding(project, \.name) { var x = project; x.name = $0; viewModel.updateProject(x) })
+                    .textFieldStyle(.plain)
+                    .font(.system(.title3, design: .monospaced).weight(.semibold))
+                    .foregroundStyle(Theme.text)
+                    .accessibilityLabel("Project name")
 
-            Button {
-                projectToDelete = project
-            } label: {
-                Image(systemName: "trash")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Theme.diffRemove.opacity(0.9))
-                    .frame(width: 28, height: 28)
-                    .contentShape(Rectangle())
+                Button {
+                    projectToDelete = project
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.diffRemove.opacity(0.9))
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PopScaleButtonStyle())
+                .accessibilityLabel("Delete project")
             }
-            .buttonStyle(PopScaleButtonStyle())
-            .accessibilityLabel("Delete project")
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(Theme.background.opacity(0.6))
+            .cornerRadius(Theme.cornerRadiusSmall)
+            .overlay(RoundedRectangle(cornerRadius: Theme.cornerRadiusSmall).stroke(Theme.border, lineWidth: 1))
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(Theme.background.opacity(0.6))
-        .cornerRadius(Theme.cornerRadiusSmall)
-        .overlay(RoundedRectangle(cornerRadius: Theme.cornerRadiusSmall).stroke(Theme.border, lineWidth: 1))
     }
 
     @ViewBuilder
@@ -216,21 +239,21 @@ struct MainWindowView: View {
         VStack(alignment: .leading, spacing: 12) {
             projectNameRow(project)
 
-            sidebarField(label: "Description") {
+            sidebarField(label: "Description", fieldId: "description") {
                 TextEditor(text: projectBinding(project, \.description) { var x = project; x.description = $0; viewModel.updateProject(x) })
                     .font(.system(.caption, design: .monospaced))
                     .scrollContentBackground(.hidden)
                     .frame(height: 44)
             }
 
-            sidebarField(label: "Tech Stack") {
+            sidebarField(label: "Tech Stack", fieldId: "techStack") {
                 TextField("e.g. React + Node", text: projectBinding(project, \.techStack) { var x = project; x.techStack = $0; viewModel.updateProject(x) })
                     .textFieldStyle(.plain)
                     .font(.system(.caption, design: .monospaced))
                     .frame(height: 28)
             }
 
-            sidebarField(label: "Key Files") {
+            sidebarField(label: "Key Files", fieldId: "keyFiles") {
                 TextEditor(text: Binding(
                     get: { project.keyFiles.joined(separator: "\n") },
                     set: { var x = project; x.keyFiles = $0.split(separator: "\n").map(String.init); viewModel.updateProject(x) }
@@ -240,14 +263,14 @@ struct MainWindowView: View {
                 .frame(height: 52)
             }
 
-            sidebarField(label: "Architecture Notes") {
+            sidebarField(label: "Architecture Notes", fieldId: "architectureNotes") {
                 TextEditor(text: projectBinding(project, \.architectureNotes) { var x = project; x.architectureNotes = $0; viewModel.updateProject(x) })
                     .font(.system(.caption, design: .monospaced))
                     .scrollContentBackground(.hidden)
                     .frame(height: 44)
             }
 
-            sidebarField(label: "Common Issues") {
+            sidebarField(label: "Common Issues", fieldId: "commonIssues") {
                 TextEditor(text: Binding(
                     get: { project.commonIssues.joined(separator: "\n") },
                     set: { var x = project; x.commonIssues = $0.split(separator: "\n").map(String.init); viewModel.updateProject(x) }
@@ -260,9 +283,10 @@ struct MainWindowView: View {
     }
 
     /// Reusable sidebar text field container with label, dark background, and border.
+    /// When highlight is true, shows a brief green overlay animation (same as section toggle feedback).
     @ViewBuilder
-    private func sidebarField<Content: View>(label: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+    private func sidebarField<Content: View>(label: String, fieldId: String, @ViewBuilder content: () -> Content) -> some View {
+        let inner = VStack(alignment: .leading, spacing: 4) {
             Text(label)
                 .font(.caption2)
                 .fontWeight(.semibold)
@@ -280,6 +304,9 @@ struct MainWindowView: View {
                         .stroke(Theme.border, lineWidth: 1)
                 )
         }
+        ContextFieldWithHighlight(fieldId: fieldId, highlightFieldIds: viewModel.contextFieldsHighlight) {
+            inner
+        }
     }
 
     private func projectBinding(_ p: Project, _ keyPath: KeyPath<Project, String>, _ set: @escaping (String) -> Void) -> Binding<String> {
@@ -296,56 +323,83 @@ struct MainWindowView: View {
                 .frame(height: 1)
                 .padding(.vertical, 4)
 
-            if project.isContextEmpty {
-                SecondaryButton(title: "Copy Context Analysis Prompt", action: {
-                    viewModel.copyContextPrompt(projectName: project.name)
-                }, icon: "doc.on.clipboard")
-
-                if viewModel.contextCopied {
-                    HStack(spacing: 6) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(Theme.accent)
-                            .font(.caption)
-                        Text("Ready – paste to Cursor")
-                            .font(.caption)
-                            .foregroundStyle(Theme.accent)
-                    }
-                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Quick Import")
+            // When context is filled: show "Update project context" + Refresh; expand to reveal Copy, To Cursor, paste JSON, Apply & Sort
+            HStack(spacing: 8) {
+                Text("Update project context")
                     .font(.caption2)
                     .fontWeight(.semibold)
                     .foregroundStyle(Theme.textMuted)
                     .tracking(0.8)
                     .textCase(.uppercase)
-                Text("Paste Cursor's JSON reply")
-                    .font(.caption2)
-                    .foregroundStyle(Theme.textMuted.opacity(0.7))
+                Spacer()
+                Button {
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        viewModel.contextUpdateExpanded.toggle()
+                    }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.accent)
+                        .frame(width: 28, height: 28)
+                        .background(Theme.background.opacity(0.6))
+                        .cornerRadius(Theme.cornerRadiusSmall)
+                        .overlay(RoundedRectangle(cornerRadius: Theme.cornerRadiusSmall).stroke(Theme.border, lineWidth: 1))
+                }
+                .buttonStyle(PopScaleButtonStyle())
+                .accessibilityLabel("Refresh – get new context from Cursor")
             }
 
-            TextEditor(text: $viewModel.quickImportText)
-                .font(.system(.caption, design: .monospaced))
-                .scrollContentBackground(.hidden)
-                .padding(8)
-                .frame(height: 60)
-                .frame(maxWidth: .infinity)
-                .background(Theme.background.opacity(0.6))
-                .cornerRadius(Theme.cornerRadiusSmall)
-                .overlay(
-                    RoundedRectangle(cornerRadius: Theme.cornerRadiusSmall)
-                        .stroke(
-                            viewModel.quickImportText.isEmpty ? Theme.border : Theme.accentBlue.opacity(0.4),
-                            lineWidth: 1
-                        )
-                )
+            if viewModel.contextUpdateExpanded {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        SecondaryButton(title: "Copy Context Analysis Prompt", action: {
+                            viewModel.copyContextPrompt(projectName: project.name)
+                        }, icon: "doc.on.clipboard")
+                        SecondaryButton(title: "To Cursor", action: {
+                            viewModel.pasteContextPromptToCursor(projectName: project.name)
+                        }, icon: "arrow.right.doc.on.clipboard")
+                    }
 
-            if !viewModel.quickImportText.trimmingCharacters(in: .whitespaces).isEmpty {
-                PrimaryButton(title: "Apply & Sort Context", action: { viewModel.applyQuickImport() }, icon: "arrow.down.doc")
+                    if viewModel.contextCopied {
+                        HStack(spacing: 6) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(Theme.accent)
+                                .font(.caption)
+                            Text("Ready – paste to Cursor")
+                                .font(.caption)
+                                .foregroundStyle(Theme.accent)
+                        }
+                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                    }
+
+                    Text("Paste Cursor's JSON reply")
+                        .font(.caption2)
+                        .foregroundStyle(Theme.textMuted.opacity(0.7))
+
+                    TextEditor(text: $viewModel.quickImportText)
+                        .font(.system(.caption, design: .monospaced))
+                        .scrollContentBackground(.hidden)
+                        .padding(8)
+                        .frame(height: 60)
+                        .frame(maxWidth: .infinity)
+                        .background(Theme.background.opacity(0.6))
+                        .cornerRadius(Theme.cornerRadiusSmall)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: Theme.cornerRadiusSmall)
+                                .stroke(
+                                    viewModel.quickImportText.isEmpty ? Theme.border : Theme.accentBlue.opacity(0.4),
+                                    lineWidth: 1
+                                )
+                        )
+
+                    if !viewModel.quickImportText.trimmingCharacters(in: .whitespaces).isEmpty {
+                        PrimaryButton(title: "Apply & Sort Context", action: { viewModel.applyQuickImport() }, icon: "arrow.down.doc")
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
+        .animation(.easeOut(duration: 0.2), value: viewModel.contextUpdateExpanded)
     }
 
     // MARK: - Main Area
@@ -402,7 +456,17 @@ struct MainWindowView: View {
                 constructedPrompt: viewModel.enhancementViewModel.fullPromptPreview,
                 hasResult: viewModel.enhancementViewModel.result != nil,
                 detectedMode: viewModel.detectedMode,
+                sectionChangeHighlight: viewModel.enhancementViewModel.sectionChangeHighlight,
+                lastChangedSectionId: viewModel.enhancementViewModel.lastChangedSectionId,
+                getSectionRange: { id in
+                    viewModel.enhancementViewModel.rangeOfSection(
+                        id: id,
+                        prompt: viewModel.promptText,
+                        constructed: viewModel.enhancementViewModel.fullPromptPreview
+                    )
+                },
                 onEnhance: { await viewModel.enhance() },
+                onPasteToCursor: { viewModel.pasteToCursor() },
                 onClear: { viewModel.enhancementViewModel.clear() },
                 onCopyAll: { viewModel.enhancementViewModel.copyAll() },
                 onCopySelected: { viewModel.enhancementViewModel.copySelected() },
@@ -439,6 +503,9 @@ struct MainWindowView: View {
                     try? ProjectStorageService.saveProject(p)
                     viewModel.loadProjects()
                     viewModel.selectProject(p)
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        viewModel.sidebarCollapsed = false
+                    }
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 12, weight: .semibold))
@@ -524,5 +591,47 @@ private struct ProjectCardButton: View {
         .animation(.easeInOut(duration: 0.15), value: isSelected)
         .accessibilityLabel("Project \(name)")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+// MARK: - Context Field Highlight (green flash when Apply & Sort updates fields)
+
+private struct ContextFieldWithHighlight<Content: View>: View {
+    let fieldId: String
+    let highlightFieldIds: Set<String>?
+    @ViewBuilder let content: () -> Content
+    @State private var opacity: Double = 0
+
+    private var isHighlighted: Bool { highlightFieldIds?.contains(fieldId) == true }
+
+    private func runHighlightAnimation() {
+        withAnimation(.easeOut(duration: 0.12)) {
+            opacity = 1
+        }
+        Task {
+            try? await Task.sleep(for: .seconds(0.25))
+            withAnimation(.easeOut(duration: 0.5)) {
+                opacity = 0
+            }
+        }
+    }
+
+    var body: some View {
+        content()
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.cornerRadiusSmall)
+                    .fill(Theme.diffAdd.opacity(opacity * 0.35))
+                    .allowsHitTesting(false)
+            )
+            .onChange(of: highlightFieldIds) { _, ids in
+                guard ids?.contains(fieldId) == true else {
+                    opacity = 0
+                    return
+                }
+                runHighlightAnimation()
+            }
+            .onAppear {
+                if isHighlighted { runHighlightAnimation() }
+            }
     }
 }
